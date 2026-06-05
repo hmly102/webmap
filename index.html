@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>照片地图</title>
+  <style>
+    :root {
+      --ink: #1d2a24;
+      --paper: #f6f2e8;
+      --panel: rgba(250, 247, 238, 0.94);
+      --line: rgba(29, 42, 36, 0.18);
+      --green: #215b45;
+      --blue: #1e6a8a;
+      --amber: #b36926;
+      --shadow: 0 18px 48px rgba(26, 37, 31, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #151d1a;
+      color: var(--ink);
+      font-family: "Avenir Next", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    .app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #17211d;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+
+    #map.dragging {
+      cursor: grabbing;
+    }
+
+    .tile-layer,
+    .marker-layer {
+      position: absolute;
+      inset: 0;
+    }
+
+    .tile-layer img {
+      position: absolute;
+      width: 256px;
+      height: 256px;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+
+    .tile-layer img.ready {
+      opacity: 1;
+    }
+
+    .marker {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border: 2px solid #fff6df;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+      transform: translate(-50%, -50%);
+      cursor: pointer;
+      transition: transform 120ms ease, background 120ms ease;
+    }
+
+    .marker::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      background: #fff6df;
+    }
+
+    .marker:hover,
+    .marker.active {
+      background: var(--blue);
+      transform: translate(-50%, -50%) scale(1.24);
+      z-index: 4;
+    }
+
+    .panel {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      z-index: 10;
+      width: min(390px, calc(100vw - 36px));
+      max-height: calc(100vh - 36px);
+      display: grid;
+      gap: 12px;
+      padding: 16px;
+      overflow: auto;
+      border: 1px solid rgba(255, 255, 255, 0.52);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .panel.is-hidden {
+      display: none;
+    }
+
+    .panel-toggle {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      z-index: 11;
+      display: none;
+      width: 44px;
+      height: 44px;
+      border: 1px solid rgba(255, 255, 255, 0.48);
+      border-radius: 8px;
+      background: rgba(250, 247, 238, 0.92);
+      color: var(--green);
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      font-size: 21px;
+      font-weight: 800;
+      backdrop-filter: blur(12px);
+    }
+
+    .panel-toggle.visible {
+      display: grid;
+      place-items: center;
+    }
+
+    .brand {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      color: var(--green);
+      font-family: Georgia, "Songti SC", serif;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+
+    .meta {
+      margin-top: 5px;
+      color: rgba(29, 42, 36, 0.66);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .count {
+      min-width: 76px;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.52);
+      color: var(--green);
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .count span {
+      display: block;
+      color: rgba(29, 42, 36, 0.62);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .brand-actions {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    label {
+      color: rgba(29, 42, 36, 0.68);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    input,
+    select {
+      width: 100%;
+      min-height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.74);
+      color: var(--ink);
+      padding: 7px 9px;
+      outline: none;
+    }
+
+    input:focus,
+    select:focus {
+      border-color: rgba(30, 106, 138, 0.72);
+      box-shadow: 0 0 0 3px rgba(30, 106, 138, 0.13);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 40px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .button,
+    .icon-button {
+      min-height: 38px;
+      border: 1px solid rgba(33, 91, 69, 0.22);
+      border-radius: 8px;
+      background: var(--green);
+      color: #fffdf5;
+      cursor: pointer;
+      font-weight: 700;
+      transition: transform 120ms ease, background 120ms ease;
+    }
+
+    .icon-button {
+      display: grid;
+      place-items: center;
+      padding: 0;
+      font-size: 20px;
+    }
+
+    .button:hover,
+    .icon-button:hover {
+      background: #174332;
+      transform: translateY(-1px);
+    }
+
+    .button.secondary {
+      background: rgba(255, 255, 255, 0.62);
+      color: var(--green);
+    }
+
+    .button.secondary:hover {
+      background: #fff;
+    }
+
+    .status {
+      min-height: 18px;
+      color: rgba(29, 42, 36, 0.66);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .photo-list {
+      display: grid;
+      gap: 6px;
+      max-height: 210px;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .photo-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      min-height: 34px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.42);
+      padding: 7px 8px;
+      cursor: pointer;
+    }
+
+    .photo-item:hover,
+    .photo-item.active {
+      border-color: rgba(179, 105, 38, 0.32);
+      background: rgba(255, 255, 255, 0.82);
+    }
+
+    .photo-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .photo-group {
+      color: rgba(29, 42, 36, 0.56);
+      font-size: 11px;
+    }
+
+    .zoom {
+      position: absolute;
+      right: 18px;
+      top: 18px;
+      z-index: 9;
+      display: grid;
+      gap: 8px;
+    }
+
+    .attribution {
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      z-index: 8;
+      max-width: calc(100vw - 24px);
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(18, 27, 23, 0.64);
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 11px;
+    }
+
+    .lightbox {
+      position: absolute;
+      z-index: 30;
+      display: none;
+      width: min(360px, calc(100vw - 24px));
+      grid-template-rows: auto auto;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .lightbox.open {
+      display: grid;
+    }
+
+    .photo-stage {
+      min-height: 160px;
+      min-width: 0;
+      background: #111b17;
+    }
+
+    .photo-stage img {
+      display: block;
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+    }
+
+    .photo-info {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      padding: 12px;
+      background: rgba(250, 247, 238, 0.96);
+    }
+
+    .photo-info h2 {
+      margin: 0;
+      color: var(--green);
+      font-size: 15px;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
+    .photo-info p {
+      margin: 0;
+      color: rgba(29, 42, 36, 0.66);
+      font-size: 12px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .close {
+      width: 34px;
+      height: 34px;
+      min-height: 34px;
+      justify-self: end;
+    }
+
+    @media (max-width: 760px) {
+      .panel {
+        top: 12px;
+        left: 12px;
+        width: calc(100vw - 24px);
+        max-height: 45vh;
+        padding: 12px;
+      }
+
+      .panel-toggle {
+        top: 12px;
+        left: 12px;
+      }
+
+      h1 {
+        font-size: 20px;
+      }
+
+      .row {
+        grid-template-columns: 1fr;
+      }
+
+      .zoom {
+        top: auto;
+        right: 12px;
+        bottom: 42px;
+      }
+
+      .photo-info {
+        max-height: 26vh;
+        overflow: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <main id="map" aria-label="照片地图">
+      <div class="tile-layer" id="tiles"></div>
+      <div class="tile-layer" id="labels"></div>
+      <div class="marker-layer" id="markers"></div>
+    </main>
+
+    <section class="panel" id="controlPanel">
+      <div class="brand">
+        <div>
+          <h1>照片地图</h1>
+          <div class="meta" id="scanMeta">请选择本地照片文件夹</div>
+        </div>
+        <div class="brand-actions">
+          <div class="count"><b id="photoCount">0</b><span>GPS 点</span></div>
+          <button class="icon-button close" id="hidePanel" title="隐藏面板" aria-label="隐藏面板">×</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="provider">底图</label>
+          <select id="provider">
+            <option value="amap">高德卫星</option>
+            <option value="esri">Esri 影像</option>
+            <option value="osm">OpenStreetMap</option>
+            <option value="custom">自定义瓦片</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="groupFilter">分组</label>
+          <select id="groupFilter"></select>
+        </div>
+      </div>
+
+      <div class="field" id="tileTemplateWrap" hidden>
+        <label for="tileTemplate">瓦片 URL</label>
+        <input id="tileTemplate" value="https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}">
+      </div>
+
+      <div class="actions">
+        <label class="button" for="folderInput" style="display:grid;place-items:center;">选择照片文件夹</label>
+        <button class="icon-button" id="fitButton" title="缩放到全部点" aria-label="缩放到全部点">⌖</button>
+        <input id="folderInput" type="file" accept="image/jpeg,image/jpg" webkitdirectory multiple hidden>
+      </div>
+
+      <div class="status" id="status"></div>
+      <div class="photo-list" id="photoList" aria-label="照片列表"></div>
+    </section>
+
+    <button class="panel-toggle" id="showPanel" title="显示面板" aria-label="显示面板">☰</button>
+
+    <div class="zoom">
+      <button class="icon-button" id="zoomIn" title="放大" aria-label="放大">+</button>
+      <button class="icon-button" id="zoomOut" title="缩小" aria-label="缩小">−</button>
+    </div>
+
+    <div class="attribution" id="attribution">© AutoNavi</div>
+
+    <aside class="lightbox" id="lightbox" aria-hidden="true">
+      <div class="photo-stage"><img id="largePhoto" alt=""></div>
+      <div class="photo-info">
+        <button class="icon-button close" id="closeLightbox" title="关闭" aria-label="关闭">×</button>
+        <h2 id="largeName"></h2>
+        <p id="largeGroup"></p>
+        <p id="largeCoords"></p>
+        <p id="largePath"></p>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const TILE_SIZE = 256;
+    const CHINA_BOUNDS = { minLat: 0.8293, maxLat: 55.8271, minLng: 72.004, maxLng: 137.8347 };
+    const providers = {
+      amap: {
+        tile: "https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
+        label: "https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}",
+        subdomains: ["1", "2", "3", "4"],
+        attribution: "© AutoNavi",
+        coordinate: "gcj02",
+        maxZoom: 18,
+      },
+      esri: {
+        tile: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        label: "",
+        subdomains: ["1"],
+        attribution: "Tiles © Esri",
+        coordinate: "wgs84",
+        maxZoom: 18,
+      },
+      osm: {
+        tile: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        label: "",
+        subdomains: ["1"],
+        attribution: "© OpenStreetMap contributors",
+        coordinate: "wgs84",
+        maxZoom: 19,
+      },
+      custom: {
+        tile: "",
+        label: "",
+        subdomains: ["1", "2", "3", "4"],
+        attribution: "Custom tiles",
+        coordinate: "wgs84",
+        maxZoom: 19,
+      },
+    };
+
+    const state = {
+      zoom: 16,
+      center: { lat: 40.157, lng: 117.295 },
+      photos: [],
+      filtered: [],
+      selectedId: null,
+      providerKey: "amap",
+      dragging: false,
+      dragStart: null,
+      centerStart: null,
+    };
+
+    const els = {
+      map: document.getElementById("map"),
+      controlPanel: document.getElementById("controlPanel"),
+      tiles: document.getElementById("tiles"),
+      labels: document.getElementById("labels"),
+      markers: document.getElementById("markers"),
+      hidePanel: document.getElementById("hidePanel"),
+      showPanel: document.getElementById("showPanel"),
+      provider: document.getElementById("provider"),
+      groupFilter: document.getElementById("groupFilter"),
+      tileTemplateWrap: document.getElementById("tileTemplateWrap"),
+      tileTemplate: document.getElementById("tileTemplate"),
+      folderInput: document.getElementById("folderInput"),
+      fitButton: document.getElementById("fitButton"),
+      zoomIn: document.getElementById("zoomIn"),
+      zoomOut: document.getElementById("zoomOut"),
+      photoCount: document.getElementById("photoCount"),
+      scanMeta: document.getElementById("scanMeta"),
+      status: document.getElementById("status"),
+      photoList: document.getElementById("photoList"),
+      attribution: document.getElementById("attribution"),
+      lightbox: document.getElementById("lightbox"),
+      largePhoto: document.getElementById("largePhoto"),
+      largeName: document.getElementById("largeName"),
+      largeGroup: document.getElementById("largeGroup"),
+      largeCoords: document.getElementById("largeCoords"),
+      largePath: document.getElementById("largePath"),
+      closeLightbox: document.getElementById("closeLightbox"),
+    };
+
+    function maxZoom() {
+      return providers[state.providerKey].maxZoom || 18;
+    }
+
+    function lonToX(lng, zoom) {
+      return ((lng + 180) / 360) * TILE_SIZE * 2 ** zoom;
+    }
+
+    function latToY(lat, zoom) {
+      const rad = (lat * Math.PI) / 180;
+      return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * TILE_SIZE * 2 ** zoom;
+    }
+
+    function xToLon(x, zoom) {
+      return (x / (TILE_SIZE * 2 ** zoom)) * 360 - 180;
+    }
+
+    function yToLat(y, zoom) {
+      const n = Math.PI - (2 * Math.PI * y) / (TILE_SIZE * 2 ** zoom);
+      return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    }
+
+    function outOfChina(lat, lng) {
+      return lat < CHINA_BOUNDS.minLat || lat > CHINA_BOUNDS.maxLat || lng < CHINA_BOUNDS.minLng || lng > CHINA_BOUNDS.maxLng;
+    }
+
+    function transformLat(x, y) {
+      let ret = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+      ret += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
+      ret += ((20 * Math.sin(y * Math.PI) + 40 * Math.sin((y / 3) * Math.PI)) * 2) / 3;
+      ret += ((160 * Math.sin((y / 12) * Math.PI) + 320 * Math.sin((y * Math.PI) / 30)) * 2) / 3;
+      return ret;
+    }
+
+    function transformLng(x, y) {
+      let ret = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+      ret += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
+      ret += ((20 * Math.sin(x * Math.PI) + 40 * Math.sin((x / 3) * Math.PI)) * 2) / 3;
+      ret += ((150 * Math.sin((x / 12) * Math.PI) + 300 * Math.sin((x / 30) * Math.PI)) * 2) / 3;
+      return ret;
+    }
+
+    function wgs84ToGcj02(lat, lng) {
+      if (outOfChina(lat, lng)) return { lat, lng };
+      const a = 6378245;
+      const ee = 0.00669342162296594323;
+      let dLat = transformLat(lng - 105, lat - 35);
+      let dLng = transformLng(lng - 105, lat - 35);
+      const radLat = (lat / 180) * Math.PI;
+      let magic = Math.sin(radLat);
+      magic = 1 - ee * magic * magic;
+      const sqrtMagic = Math.sqrt(magic);
+      dLat = (dLat * 180) / (((a * (1 - ee)) / (magic * sqrtMagic)) * Math.PI);
+      dLng = (dLng * 180) / ((a / sqrtMagic) * Math.cos(radLat) * Math.PI);
+      return { lat: lat + dLat, lng: lng + dLng };
+    }
+
+    function displayCoord(photo) {
+      return providers[state.providerKey].coordinate === "gcj02"
+        ? wgs84ToGcj02(photo.lat, photo.lng)
+        : { lat: photo.lat, lng: photo.lng };
+    }
+
+    function tileUrl(template, x, y, z, subdomains) {
+      const max = 2 ** z;
+      const wrappedX = ((x % max) + max) % max;
+      const s = subdomains[Math.abs(x + y) % subdomains.length];
+      return template.replaceAll("{x}", wrappedX).replaceAll("{y}", y).replaceAll("{z}", z).replaceAll("{s}", s);
+    }
+
+    function renderTiles() {
+      const provider = providers[state.providerKey];
+      const template = state.providerKey === "custom" ? els.tileTemplate.value.trim() : provider.tile;
+      const labelTemplate = provider.label;
+      const width = els.map.clientWidth;
+      const height = els.map.clientHeight;
+      const centerX = lonToX(state.center.lng, state.zoom);
+      const centerY = latToY(state.center.lat, state.zoom);
+      const topLeftX = centerX - width / 2;
+      const topLeftY = centerY - height / 2;
+      const minX = Math.floor(topLeftX / TILE_SIZE);
+      const maxX = Math.floor((topLeftX + width) / TILE_SIZE);
+      const minY = Math.floor(topLeftY / TILE_SIZE);
+      const maxY = Math.floor((topLeftY + height) / TILE_SIZE);
+      const maxTile = 2 ** state.zoom;
+
+      drawTileLayer(els.tiles, template, provider.subdomains, minX, maxX, minY, maxY, maxTile, topLeftX, topLeftY);
+      drawTileLayer(els.labels, labelTemplate, provider.subdomains, minX, maxX, minY, maxY, maxTile, topLeftX, topLeftY);
+      els.attribution.textContent = provider.attribution;
+    }
+
+    function drawTileLayer(layer, template, subdomains, minX, maxX, minY, maxY, maxTile, topLeftX, topLeftY) {
+      layer.innerHTML = "";
+      if (!template) return;
+
+      for (let x = minX; x <= maxX; x += 1) {
+        for (let y = minY; y <= maxY; y += 1) {
+          if (y < 0 || y >= maxTile) continue;
+          const img = document.createElement("img");
+          img.draggable = false;
+          img.alt = "";
+          img.style.left = `${Math.round(x * TILE_SIZE - topLeftX)}px`;
+          img.style.top = `${Math.round(y * TILE_SIZE - topLeftY)}px`;
+          img.src = tileUrl(template, x, y, state.zoom, subdomains);
+          img.onload = () => img.classList.add("ready");
+          layer.appendChild(img);
+        }
+      }
+    }
+
+    function renderMarkers() {
+      els.markers.innerHTML = "";
+      const width = els.map.clientWidth;
+      const height = els.map.clientHeight;
+      const centerX = lonToX(state.center.lng, state.zoom);
+      const centerY = latToY(state.center.lat, state.zoom);
+
+      for (const photo of state.filtered) {
+        const coord = displayCoord(photo);
+        const x = lonToX(coord.lng, state.zoom) - centerX + width / 2;
+        const y = latToY(coord.lat, state.zoom) - centerY + height / 2;
+        if (x < -30 || x > width + 30 || y < -30 || y > height + 30) continue;
+
+        const marker = document.createElement("button");
+        marker.className = `marker${photo.id === state.selectedId ? " active" : ""}`;
+        marker.type = "button";
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+        marker.title = photo.name;
+        marker.setAttribute("aria-label", photo.name);
+        marker.addEventListener("pointerdown", (event) => event.stopPropagation());
+        marker.addEventListener("click", (event) => {
+          event.stopPropagation();
+          openPhoto(photo.id);
+        });
+        els.markers.appendChild(marker);
+      }
+    }
+
+    function renderList() {
+      els.photoList.innerHTML = "";
+      for (const photo of state.filtered.slice(0, 260)) {
+        const item = document.createElement("button");
+        item.className = `photo-item${photo.id === state.selectedId ? " active" : ""}`;
+        item.type = "button";
+        item.innerHTML = `<span class="photo-name">${escapeHtml(photo.name)}</span><span class="photo-group">${escapeHtml(photo.group)}</span>`;
+        item.addEventListener("click", () => {
+          const coord = displayCoord(photo);
+          state.center = coord;
+          renderMap();
+          openPhoto(photo.id);
+        });
+        els.photoList.appendChild(item);
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;",
+      }[char]));
+    }
+
+    function renderControls() {
+      const groups = ["全部", ...Array.from(new Set(state.photos.map((photo) => photo.group))).sort((a, b) => a.localeCompare(b, "zh-CN"))];
+      const current = els.groupFilter.value || "全部";
+      els.groupFilter.innerHTML = groups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join("");
+      els.groupFilter.value = groups.includes(current) ? current : "全部";
+      els.photoCount.textContent = state.filtered.length;
+    }
+
+    function applyFilter() {
+      const group = els.groupFilter.value || "全部";
+      state.filtered = group === "全部" ? [...state.photos] : state.photos.filter((photo) => photo.group === group);
+      state.selectedId = state.filtered.some((photo) => photo.id === state.selectedId) ? state.selectedId : null;
+      renderControls();
+      renderMap();
+      renderList();
+    }
+
+    function renderMap() {
+      renderTiles();
+      renderMarkers();
+      positionPhotoPopup();
+    }
+
+    async function loadFromFiles(fileList) {
+      const files = Array.from(fileList).filter((file) => /jpe?g$/i.test(file.name));
+      if (!files.length) {
+        els.status.textContent = "未找到 JPG 照片";
+        return;
+      }
+
+      els.status.textContent = `正在读取 ${files.length} 张照片`;
+      const photos = [];
+      let skipped = 0;
+
+      for (const [index, file] of files.entries()) {
+        const gps = readGpsFromArrayBuffer(await file.arrayBuffer());
+        if (!gps) {
+          skipped += 1;
+          continue;
+        }
+
+        const relative = file.webkitRelativePath || file.name;
+        const parts = relative.split("/");
+        const group = parts.length > 2 ? parts.at(-2) : "本地照片";
+        photos.push({
+          id: `local-${index}`,
+          name: file.name,
+          group,
+          path: relative,
+          src: URL.createObjectURL(file),
+          lat: gps.lat,
+          lng: gps.lng,
+        });
+      }
+
+      state.photos = photos;
+      els.scanMeta.textContent = `本地照片：${photos.length}/${files.length} 张有 GPS`;
+      els.status.textContent = skipped ? `已跳过 ${skipped} 张无 GPS 照片` : "全部照片都有 GPS";
+      applyFilter();
+      fitToPhotos();
+    }
+
+    function readGpsFromArrayBuffer(arrayBuffer) {
+      const view = new DataView(arrayBuffer);
+      const ascii = (start, length) => {
+        let text = "";
+        for (let i = 0; i < length; i += 1) text += String.fromCharCode(view.getUint8(start + i));
+        return text;
+      };
+      if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null;
+
+      let cursor = 2;
+      while (cursor + 4 < view.byteLength) {
+        if (view.getUint8(cursor) !== 0xff) {
+          cursor += 1;
+          continue;
+        }
+
+        const marker = view.getUint8(cursor + 1);
+        if (marker === 0xda || marker === 0xd9) break;
+
+        const length = view.getUint16(cursor + 2, false);
+        if (marker === 0xe1 && ascii(cursor + 4, 6) === "Exif\0\0") {
+          return parseExifGps(view, cursor + 10);
+        }
+        cursor += 2 + length;
+      }
+      return null;
+    }
+
+    function parseExifGps(view, tiff) {
+      const little = String.fromCharCode(view.getUint8(tiff), view.getUint8(tiff + 1)) === "II";
+      const get16 = (offset) => view.getUint16(offset, little);
+      const get32 = (offset) => view.getUint32(offset, little);
+      const rational = (offset) => {
+        const denominator = get32(offset + 4);
+        return denominator ? get32(offset) / denominator : 0;
+      };
+      const ifd0 = tiff + get32(tiff + 4);
+      const entries = get16(ifd0);
+      let gpsIfd = 0;
+
+      for (let i = 0; i < entries; i += 1) {
+        const entry = ifd0 + 2 + i * 12;
+        if (get16(entry) === 0x8825) gpsIfd = tiff + get32(entry + 8);
+      }
+      if (!gpsIfd) return null;
+
+      const gpsEntries = get16(gpsIfd);
+      let lat;
+      let lng;
+      let latRef = "N";
+      let lngRef = "E";
+
+      for (let i = 0; i < gpsEntries; i += 1) {
+        const entry = gpsIfd + 2 + i * 12;
+        const tag = get16(entry);
+        const type = get16(entry + 2);
+        const count = get32(entry + 4);
+        const raw = get32(entry + 8);
+        const unit = type === 2 ? 1 : type === 3 ? 2 : type === 4 ? 4 : type === 5 ? 8 : 1;
+        const valueOffset = unit * count > 4 ? tiff + raw : entry + 8;
+
+        if (tag === 1) latRef = String.fromCharCode(view.getUint8(valueOffset));
+        if (tag === 3) lngRef = String.fromCharCode(view.getUint8(valueOffset));
+        if (tag === 2) lat = [rational(valueOffset), rational(valueOffset + 8), rational(valueOffset + 16)];
+        if (tag === 4) lng = [rational(valueOffset), rational(valueOffset + 8), rational(valueOffset + 16)];
+      }
+      if (!lat || !lng) return null;
+
+      const decimal = (parts) => parts[0] + parts[1] / 60 + parts[2] / 3600;
+      return {
+        lat: Number(((latRef === "S" ? -1 : 1) * decimal(lat)).toFixed(8)),
+        lng: Number(((lngRef === "W" ? -1 : 1) * decimal(lng)).toFixed(8)),
+      };
+    }
+
+    function openPhoto(id) {
+      const photo = state.photos.find((item) => item.id === id);
+      if (!photo) return;
+
+      state.selectedId = id;
+      els.largePhoto.src = photo.src;
+      els.largePhoto.alt = photo.name;
+      els.largeName.textContent = photo.name;
+      els.largeGroup.textContent = photo.group;
+      els.largeCoords.textContent = `WGS84: ${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`;
+      els.largePath.textContent = photo.path || photo.src;
+      els.lightbox.classList.add("open");
+      els.lightbox.setAttribute("aria-hidden", "false");
+      positionPhotoPopup(photo);
+      renderMarkers();
+      renderList();
+    }
+
+    function closePhoto() {
+      els.lightbox.classList.remove("open");
+      els.lightbox.setAttribute("aria-hidden", "true");
+    }
+
+    function photoScreenPosition(photo) {
+      const width = els.map.clientWidth;
+      const height = els.map.clientHeight;
+      const centerX = lonToX(state.center.lng, state.zoom);
+      const centerY = latToY(state.center.lat, state.zoom);
+      const coord = displayCoord(photo);
+      return {
+        x: lonToX(coord.lng, state.zoom) - centerX + width / 2,
+        y: latToY(coord.lat, state.zoom) - centerY + height / 2,
+      };
+    }
+
+    function positionPhotoPopup(photo = state.photos.find((item) => item.id === state.selectedId)) {
+      if (!photo || !els.lightbox.classList.contains("open")) return;
+
+      const position = photoScreenPosition(photo);
+      const mapWidth = els.map.clientWidth;
+      const mapHeight = els.map.clientHeight;
+      const popupWidth = Math.min(360, mapWidth - 24);
+      const popupHeight = Math.min(430, mapHeight - 24);
+      const left = Math.max(12, Math.min(mapWidth - popupWidth - 12, position.x + 18));
+      const top = Math.max(12, Math.min(mapHeight - popupHeight - 12, position.y - 26));
+
+      els.lightbox.style.left = `${left}px`;
+      els.lightbox.style.top = `${top}px`;
+      els.lightbox.style.right = "auto";
+      els.lightbox.style.bottom = "auto";
+    }
+
+    function fitToPhotos() {
+      if (!state.filtered.length) return;
+      const coords = state.filtered.map(displayCoord);
+      const minLat = Math.min(...coords.map((coord) => coord.lat));
+      const maxLat = Math.max(...coords.map((coord) => coord.lat));
+      const minLng = Math.min(...coords.map((coord) => coord.lng));
+      const maxLng = Math.max(...coords.map((coord) => coord.lng));
+      const width = Math.max(els.map.clientWidth - 120, 280);
+      const height = Math.max(els.map.clientHeight - 120, 220);
+      let chosen = maxZoom();
+
+      for (let z = maxZoom(); z >= 3; z -= 1) {
+        const dx = Math.abs(lonToX(maxLng, z) - lonToX(minLng, z));
+        const dy = Math.abs(latToY(maxLat, z) - latToY(minLat, z));
+        if (dx <= width && dy <= height) {
+          chosen = z;
+          break;
+        }
+      }
+
+      state.zoom = chosen;
+      state.center = {
+        lat: (minLat + maxLat) / 2,
+        lng: (minLng + maxLng) / 2,
+      };
+      renderMap();
+    }
+
+    function setZoom(nextZoom, anchor) {
+      const zoom = Math.max(3, Math.min(maxZoom(), nextZoom));
+      if (zoom === state.zoom) return;
+
+      if (anchor) {
+        const width = els.map.clientWidth;
+        const height = els.map.clientHeight;
+        const centerX = lonToX(state.center.lng, state.zoom);
+        const centerY = latToY(state.center.lat, state.zoom);
+        const anchorWorldX = centerX + anchor.x - width / 2;
+        const anchorWorldY = centerY + anchor.y - height / 2;
+        const anchorLng = xToLon(anchorWorldX, state.zoom);
+        const anchorLat = yToLat(anchorWorldY, state.zoom);
+        state.zoom = zoom;
+        const newAnchorX = lonToX(anchorLng, zoom);
+        const newAnchorY = latToY(anchorLat, zoom);
+        state.center = {
+          lng: xToLon(newAnchorX - anchor.x + width / 2, zoom),
+          lat: yToLat(newAnchorY - anchor.y + height / 2, zoom),
+        };
+      } else {
+        state.zoom = zoom;
+      }
+
+      renderMap();
+    }
+
+    function wireEvents() {
+      els.provider.addEventListener("change", () => {
+        state.providerKey = els.provider.value;
+        state.zoom = Math.min(state.zoom, maxZoom());
+        els.tileTemplateWrap.hidden = state.providerKey !== "custom";
+        if (state.providerKey === "custom" && !els.tileTemplate.value.trim()) {
+          els.tileTemplate.value = providers.amap.tile;
+        }
+        renderMap();
+      });
+
+      els.hidePanel.addEventListener("click", () => {
+        els.controlPanel.classList.add("is-hidden");
+        els.showPanel.classList.add("visible");
+      });
+      els.showPanel.addEventListener("click", () => {
+        els.controlPanel.classList.remove("is-hidden");
+        els.showPanel.classList.remove("visible");
+      });
+      els.lightbox.addEventListener("pointerdown", (event) => event.stopPropagation());
+      els.tileTemplate.addEventListener("change", renderMap);
+      els.groupFilter.addEventListener("change", () => {
+        applyFilter();
+        fitToPhotos();
+      });
+      els.folderInput.addEventListener("change", (event) => loadFromFiles(event.target.files));
+      els.fitButton.addEventListener("click", fitToPhotos);
+      els.zoomIn.addEventListener("click", () => setZoom(state.zoom + 1));
+      els.zoomOut.addEventListener("click", () => setZoom(state.zoom - 1));
+      els.closeLightbox.addEventListener("click", closePhoto);
+      els.lightbox.addEventListener("click", (event) => {
+        if (event.target === els.lightbox) closePhoto();
+      });
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closePhoto();
+      });
+      window.addEventListener("resize", renderMap);
+
+      els.map.addEventListener("pointerdown", (event) => {
+        state.dragging = true;
+        state.dragStart = { x: event.clientX, y: event.clientY };
+        state.centerStart = { ...state.center };
+        els.map.classList.add("dragging");
+        els.map.setPointerCapture(event.pointerId);
+      });
+      els.map.addEventListener("pointermove", (event) => {
+        if (!state.dragging) return;
+        const startX = lonToX(state.centerStart.lng, state.zoom);
+        const startY = latToY(state.centerStart.lat, state.zoom);
+        state.center = {
+          lng: xToLon(startX - (event.clientX - state.dragStart.x), state.zoom),
+          lat: yToLat(startY - (event.clientY - state.dragStart.y), state.zoom),
+        };
+        renderMap();
+      });
+      els.map.addEventListener("pointerup", (event) => {
+        state.dragging = false;
+        els.map.classList.remove("dragging");
+        els.map.releasePointerCapture(event.pointerId);
+      });
+      els.map.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        const rect = els.map.getBoundingClientRect();
+        setZoom(state.zoom + (event.deltaY < 0 ? 1 : -1), {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        });
+      }, { passive: false });
+    }
+
+    wireEvents();
+    renderControls();
+    renderMap();
+    els.status.textContent = "点击“选择照片文件夹”载入带 GPS 的 JPG 照片";
+  </script>
+</body>
+</html>
